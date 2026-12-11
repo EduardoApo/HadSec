@@ -101,7 +101,7 @@ export function createGateway({env={},clientFactory=createClient,fetchImpl=globa
      fetchRows('rule_versions','id,rule_id,number',validIds(events.filter(e=>e.action.startsWith('version.')||e.action==='evidence.recorded').map(e=>e.entity_id))),
      fetchRows('change_requests','id,title,deleted_at,github_hidden_at',validIds(events.filter(e=>e.action.startsWith('request.')||e.action==='github.pr_created').map(e=>e.entity_id)))
     ]);
-    const rules=await fetchRows('rules','id,name',validIds([...versions.map(v=>v.rule_id),...events.filter(e=>e.action==='rule.archived').map(e=>e.entity_id)]));
+    const rules=await fetchRows('rules','id,name,archived',validIds([...versions.map(v=>v.rule_id),...events.filter(e=>e.action==='rule.archived').map(e=>e.entity_id)]));
     return reply({items:buildNotifications({events,profiles,versions,requests,rules}),checkedAt:new Date().toISOString()});
    }
    if(body.action==='validate'){

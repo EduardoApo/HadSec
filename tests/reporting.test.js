@@ -5,6 +5,15 @@ import {buildNotifications} from '../server/notifications.mjs';
 const now=new Date('2026-11-06T18:00:00Z');
 const date='2026-11-06T15:00:00Z';
 const empty={rules:[],versions:[],requests:[],evidence:[],profiles:[]};
+test('Notifications omit missing targets and archived rules',()=>{
+ const items=buildNotifications({...empty,rules:[{id:'archived',archived:true}],versions:[{id:'archived-version',rule_id:'archived'}],events:[
+  {id:1,action:'request.approved',entity_id:'missing-request'},
+  {id:2,action:'evidence.recorded',entity_id:'missing-version'},
+  {id:3,action:'evidence.recorded',entity_id:'archived-version'},
+  {id:4,action:'rule.archived',entity_id:'archived'}
+ ]});
+ assert.deepEqual(items,[]);
+});
 test('Reports: periods exclude old, future and invalid records without fabricated percentages',()=>{
  const data={...empty,versions:[{created_at:date},{created_at:'2020-01-01'},{created_at:'2030-01-01'},{created_at:'invalid'}]};
  const report=buildReport(data,7,now);assert.equal(report.daily.length,7);assert.equal(report.metrics.versions,1);assert.equal(report.metrics.approvalRate,null);assert.equal(report.daily.reduce((sum,row)=>sum+row.versions,0),1);

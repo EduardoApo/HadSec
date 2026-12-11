@@ -6,4 +6,13 @@ test('Campaigns persist members and Kanban, reject stale writes and premature cl
  const t=await task();await assert.rejects(task(t,null,'completed','Reviewed evidence'),/mudou/);const ts=(await db.query('select updated_at from campaign_tasks where id=$1',[t])).rows[0].updated_at;
  await assert.rejects(task(t,ts,'completed',''),/resultado/);let cs=(await db.query('select updated_at from operational_subjects where id=$1',[c])).rows[0].updated_at;await assert.rejects(save(c,cs,'completed'),/Conclua/);await task(t,ts,'completed','Reviewed and documented source evidence');await save(c,cs,'completed');assert.equal((await db.query('select status from operational_subjects where id=$1',[c])).rows[0].status,'completed');assert.equal((await db.query('select count(*)::int n from campaign_task_history where task_id=$1',[t])).rows[0].n,2);await assert.rejects(task(),/indisponível/);
  await acting(db,b);assert.equal((await db.query('select count(*)::int n from hunting_campaigns')).rows[0].n,1);await assert.rejects(db.query("update campaign_tasks set status='pending' where id=$1",[t]),/permission denied/);await acting(db,'','anon');await assert.rejects(db.query('select * from hunting_campaigns'),/permission denied/);
+ const admin='71000000-0000-4000-8000-000000000003';
+ await person(db,admin,'campaign_admin','Administrador');
+ await acting(db,a);
+ await assert.rejects(db.query('select delete_hunting_campaign($1)',[c]),/Apenas administradores/);
+ await acting(db,admin);
+ await db.query('select delete_hunting_campaign($1)',[c]);
+ assert.equal((await db.query('select archived from operational_subjects where id=$1',[c])).rows[0].archived,true);
+ assert.equal((await db.query('select count(*)::int n from campaign_task_history where task_id=$1',[t])).rows[0].n,2);
+ await assert.rejects(task(),/indisponível/);
  }finally{await db.close();}});
