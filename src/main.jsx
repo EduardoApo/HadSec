@@ -91,6 +91,9 @@ function App() {
         return; const t = setTimeout(() => setToast(null), 5500); return () => clearTimeout(t); }, [toast]);
     const go = p => { setPage(p); location.hash = p; setMenu(false); setSelected(null); setRuleContext(null); setQuery(''); setFilter('all'); };
     const user = data?.profiles.find(u => u.id === session?.user.id), role = data?.roles.find(r => r.id === user?.role_id), can = p => (data?.overrides?.find(o => o.user_id === user?.id && o.permission === p)?.granted ?? role?.permissions.includes(p)) && user?.active;
+    const managedUser = data?.profiles.find(p => p.id === modal?.id);
+    const canResetAdminPassword = can('users.manage') && role?.system && role.name === 'Administrador'
+      && managedUser?.active && !managedUser.deleted_at && managedUser.id !== user.id && managedUser.role_id === role.id;
     const name = id => data?.profiles.find(p => p.id === id)?.display_name || 'Usuário';
     const latest = r => data?.versions.filter(v => v.rule_id === r.id).sort((a, b) => b.number - a.number)[0];
     const state = r => data?.requests.filter(q => q.version_id === latest(r)?.id && (requestVisible(q)||q.status==='published')).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))[0]?.status || 'draft';
@@ -170,7 +173,9 @@ function App() {
   </div>
   {(modal || user?.must_change_password) && <Modal title={user?.must_change_password ? 'Defina sua nova senha' : modalTitle(modal)} wide={['rule', 'request-detail'].includes(modal?.type)} onClose={() => { if (!user?.must_change_password)
             setModal(null); }}>
-   {user?.must_change_password ? <div className="modal-body"><p className="muted">Atualize a senha inicial para liberar o workspace.</p><PasswordForm busy={busy} onSubmit={v => run(() => gateway('password', v), 'Senha alterada. Seu workspace está pronto.')}/><button className="text-btn" onClick={() => db.auth.signOut({ scope: 'local' })}>Sair da conta</button></div> : <>
+   {user?.must_change_password ? <div className="modal-body"><p className="muted">Atualize a senha temporária para liberar o workspace.</p><PasswordForm busy={busy} onSubmit={v => run(() => gateway('password', v), 'Senha alterada. Seu workspace está pronto.')}/><button className="text-btn" onClick={() => db.auth.signOut({ scope: 'local' })}>Sair da conta</button></div> : <>
+   {modal.type === 'edit-user' && canResetAdminPassword && <div className="modal-body"><button type="button" className="btn" disabled={busy} onClick={() => setModal({ type: 'reset-admin-password', id: modal.id })}><KeyRound size={17}/>Redefinir senha</button></div>}
+   {modal.type === 'reset-admin-password' && canResetAdminPassword && <AdminPasswordResetForm profile={managedUser} busy={busy} onSubmit={p => run(() => gateway('user.reset-password', p), 'Senha temporária definida.')}/>}
    {modal.type==='rule'&&<RuleForm rule={data.rules.find(r=>r.id===modal.id)} version={modal.id?latest(data.rules.find(r=>r.id===modal.id)):null} request={data.requests.find(q=>q.id===modal.requestId)} onBack={()=>setModal({type:'request-detail',id:modal.requestId})} busy={busy} onSubmit={p=>saveRule(p,modal.requestId)}/>}
    {modal.type==='delete-rule'&&<DeleteRuleForm rule={data.rules.find(r=>r.id===modal.id)} requests={data.requests} owner={canDeleteRecords} busy={busy} onSubmit={p=>run(async()=>{await gateway('rule.archive',p);setSelected(null);setRuleContext(null);},'Regra excluída da lista. Histórico preservado.')}/>}
    {modal.type === 'request' && <ChangeRequestForm rules={data.rules.filter(r=>!r.archived)} versions={data.versions} busy={busy} onSubmit={p=>run(()=>rpc('submit_change_request',p),'Solicitação criada.')}/>}
@@ -187,7 +192,30 @@ function App() {
 function PageHeading({ title, text, action }) { return <div className="page-heading"><div><h1>{title}<span className="title-dot">.</span></h1><p>{text}</p></div>{action}</div>; }
 function SearchBox({ value, onChange }) { return <div className="search-box"><Search size={17}/><input aria-label="Filtrar resultados" value={value} placeholder="Buscar…" onChange={e => onChange(e.target.value)}/>{value && <button className="icon-btn" onClick={() => onChange('')} aria-label="Limpar busca"><X size={15}/></button>}</div>; }
 function Tabs({ items, value, onChange }) { return <div className="tabs" role="tablist" aria-label="Filtrar por status">{items.map(i => <button role="tab" aria-selected={value === i} className={value === i ? 'active' : ''} onClick={() => onChange(i)} key={i}>{i === 'all' ? 'Todas' : statusMap[i]?.[0] || i}</button>)}</div>; }
-function modalTitle(m) { return ({ rule: m?.id ? 'Criar nova versão' : 'Nova regra de detecção', request: 'Nova solicitação', 'request-detail': 'Revisar solicitação', 'delete-request':'Excluir solicitação','delete-submission':'Excluir envio', evidence: 'Registrar evidência', user: 'Criar conta', 'delete-rule': 'Excluir regra', 'delete-user': 'Excluir usuário', 'edit-user': 'Gerenciar conta', role: 'Perfil de acesso' })[m?.type] || ''; }
+function modalTitle(m) { return ({ rule: m?.id ? 'Criar nova versão' : 'Nova regra de detecção', request: 'Nova solicitação', 'request-detail': 'Revisar solicitação', 'delete-request':'Excluir solicitação','delete-submission':'Excluir envio', evidence: 'Registrar evidência', user: 'Criar conta', 'delete-rule': 'Excluir regra', 'delete-user': 'Excluir usuário', 'edit-user': 'Gerenciar conta', 'reset-admin-password': 'Redefinir senha', role: 'Perfil de acesso' })[m?.type] || ''; }
+
+function AdminPasswordResetForm({ profile, busy, onSubmit }) {
+ const [error, setError] = useState('');
+ function submit(event) {
+  event.preventDefault();
+  const fields = new FormData(event.currentTarget);
+  const password = fields.get('password');
+  if (password !== fields.get('confirm')) return setError('As senhas precisam ser iguais.');
+  if ([...password].length < 10 || new TextEncoder().encode(password).length > 72) {
+   return setError('Use pelo menos 10 caracteres e no máximo 72 bytes.');
+  }
+  setError('');
+  onSubmit({ id: profile.id, password });
+ }
+ return <form className="modal-body" onSubmit={submit}>
+  <p><strong>{profile.display_name}</strong> · @{profile.username}</p>
+  <p className="muted">A conta deverá entrar com a senha temporária e definir uma nova senha.</p>
+  <Field label="Senha temporária" hint="Use pelo menos 10 caracteres."><PasswordInput label="senha temporária" name="password" required minLength={10} maxLength={72} autoComplete="new-password"/></Field>
+  <Field label="Confirmar senha temporária"><PasswordInput label="confirmação de senha" name="confirm" required minLength={10} maxLength={72} autoComplete="new-password"/></Field>
+  {error && <p className="error-text" role="alert">{error}</p>}
+  <button className="btn primary" disabled={busy || !configured}><KeyRound size={17}/>Redefinir senha</button>
+ </form>;
+}
 function download(name, text, type = 'text/plain') { const url = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 function Login({ notify }) {
     const [busy, setBusy] = useState(false), [error, setError] = useState('');

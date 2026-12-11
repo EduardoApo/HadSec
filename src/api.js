@@ -50,6 +50,7 @@ export async function gateway(action,payload={}){
  if(action==='password')return changeOwnPassword(payload);
  if(action==='user.create'){const id=await rpc('create_managed_user',{p_username:payload.username,p_display_name:payload.display_name,p_password:payload.password,p_role_id:payload.role_id});return {ok:true,id};}
  if(action==='user.update'){await rpc('update_managed_user',{p_user:payload.id,p_role_id:payload.role_id,p_active:payload.active});return {ok:true};}
+ if(action==='user.reset-password'){await rpc('reset_admin_password',{p_user:payload.id,p_password:payload.password});return {ok:true};}
  if(action==='user.delete'){await rpc('delete_managed_user',{p_user:payload.id,p_confirmation:payload.confirmation});return {ok:true};}
  const {data:{session},error}=await db.auth.getSession();
  if(error||!session?.access_token)throw new Error('Sua sessão expirou. Entre novamente.');
